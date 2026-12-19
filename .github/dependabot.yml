@@ -3,35 +3,35 @@ updates:
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"
     groups:
       cargo:
         patterns: ["*"]
   - package-ecosystem: "cargo"
     directory: "/agent"
     schedule:
-      interval: "weekly"
+      interval: "daily"
     groups:
       cargo:
         patterns: ["*"]
   - package-ecosystem: "cargo"
     directory: "/model"
     schedule:
-      interval: "weekly"
+      interval: "daily"
     groups:
       cargo:
         patterns: ["*"]
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"
     groups:
       docker:
         patterns: ["*"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"
     groups:
       github-actions:
         patterns: ["*"]
