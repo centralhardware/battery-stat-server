@@ -1,4 +1,4 @@
-# BatteryStatServer
+# battery-stat-server
 
 Collects MacBook battery samples into ClickHouse. The macOS agent that sends them
 lives in [`agent/`](agent/README.md).
