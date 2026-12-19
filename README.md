@@ -32,3 +32,7 @@ before deploying the code that needs them.
 Pushing to `main` builds `ghcr.io/centralhardware/rustbatterystatserver` and
 triggers the Coolify deploy hook. Changes that touch only `agent/`, `migrations/`
 or docs don't trigger a deploy.
+
+## License
+
+AGPL-3.0, see [LICENSE](LICENSE).
