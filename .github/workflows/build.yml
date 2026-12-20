@@ -8,7 +8,6 @@ on:
     paths-ignore: ['agent/**', '.github/workflows/agent.yml', 'migrations/**', '**.md']
   pull_request:
     branches: ['*']
-    paths-ignore: ['agent/**', '.github/workflows/agent.yml', 'migrations/**', '**.md']
 
 permissions:
   contents: read
@@ -19,7 +18,31 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # Runs on every PR so the required check below always reports; it only does work when
+  # the PR touches what it builds.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          predicate-quantifier: 'every'
+          filters: |
+            code:
+              - '**'
+              - '!agent/**'
+              - '!.github/workflows/agent.yml'
+              - '!migrations/**'
+              - '!**.md'
+
   build:
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
