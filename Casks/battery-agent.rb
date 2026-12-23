@@ -1,6 +1,6 @@
 cask "battery-agent" do
-  version "0.1.2"
-  sha256 "c3fa917721033d1be7dab39584d095a01d4ca1103557ff51eb722a1be9639dbd"
+  version "0.1.3"
+  sha256 "0cb8fc556ef56c83f09c78297e790d636d6394e5237755bc287b54534b4f3652"
 
   url "https://github.com/centralhardware/rustBatteryStatServer/releases/download/agent-v#{version}/battery-agent-#{version}.dmg"
   name "battery-agent"
