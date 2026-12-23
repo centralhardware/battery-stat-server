@@ -49,6 +49,17 @@ fn retryable_batch_failure_keeps_everything() {
 }
 
 #[test]
+fn a_long_backlog_is_kept_whole() {
+    let (q, path) = temp_queue("long");
+    q.push(&sample(1));
+    let line = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, line.repeat(70_000)).unwrap();
+    q.push(&sample(2));
+    q.flush(|_| Ok(()), never).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 70_001 - 500);
+}
+
+#[test]
 fn flush_sends_in_order_and_empties() {
     let (q, path) = temp_queue("order");
     (1..=3).for_each(|n| q.push(&sample(n)));
