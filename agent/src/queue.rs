@@ -1,19 +1,15 @@
 //! Samples that couldn't be delivered (offline, server down), one JSON per
-//! line. Sent oldest first once the server answers again.
+//! line. Sent oldest first once the server answers again. Nothing is dropped
+//! for age or size: a sample is well under 2 KiB, so even a year offline fits
+//! on the disk.
 
 use battery_model::BatteryHealth;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// About a week of samples at the default 10s interval; the oldest are dropped beyond it.
-pub const MAX_LINES: usize = 60_000;
 /// Per cycle and per request, so a long backlog doesn't stall fresh sampling.
 const FLUSH_BATCH: usize = 500;
-/// Past this size `push` trims the file back to `MAX_LINES`. A sample line is
-/// well under 2 KiB, so this sits a little above `MAX_LINES` worth; the queue
-/// stays bounded even when nothing ever flushes it (no ServerURL set).
-const TRIM_BYTES: u64 = 120 * 1024 * 1024;
 
 /// Why a send failed.
 #[derive(Debug, PartialEq)]
@@ -62,18 +58,6 @@ impl Queue {
         {
             let _ = writeln!(f, "{line}");
         }
-        if fs::metadata(&self.path).is_ok_and(|m| m.len() > TRIM_BYTES) {
-            self.trim();
-        }
-    }
-
-    /// Drops the oldest lines beyond `MAX_LINES`.
-    fn trim(&self) {
-        let Ok(text) = fs::read_to_string(&self.path) else { return };
-        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
-        if lines.len() > MAX_LINES {
-            self.rewrite(&lines[lines.len() - MAX_LINES..]);
-        }
     }
 
     /// Sends the oldest queued samples in one request. If the server refuses the
@@ -88,10 +72,7 @@ impl Queue {
         send: impl Fn(&BatteryHealth) -> Result<(), SendError>,
     ) -> Result<(), String> {
         let Ok(text) = fs::read_to_string(&self.path) else { return Ok(()) };
-        let mut lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
-        if lines.len() > MAX_LINES {
-            lines.drain(..lines.len() - MAX_LINES);
-        }
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
         let count = lines.len().min(FLUSH_BATCH);
         let batch: Vec<BatteryHealth> =
             lines[..count].iter().filter_map(|l| serde_json::from_str(l).ok()).collect();
@@ -122,7 +103,7 @@ impl Queue {
             }
             done += 1;
         }
-        if done > 0 || lines.len() < text.lines().count() {
+        if done > 0 {
             self.rewrite(&lines[done..]);
         }
         result
