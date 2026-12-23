@@ -207,7 +207,10 @@ fn deliver(agent: &ureq::Agent, outbox: &mpsc::Receiver<BatteryHealth>) {
             }
             Ok(url) => {
                 batch.iter().for_each(|s| queue.push(s));
-                queue.flush(|q| send_one(&url, q))
+                queue.flush(
+                    |b| send(agent, &format!("{url}/batch"), token.as_deref(), &b),
+                    |q| send_one(&url, q),
+                )
             }
         };
         match result {
@@ -244,7 +247,12 @@ fn send(agent: &ureq::Agent, url: &str, token: Option<&str>, payload: &impl Seri
         req = req.header("Authorization", &format!("Bearer {token}"));
     }
     match req.send_json(payload) {
-        Ok(resp) if resp.status() == 201 => Ok(()),
+        Ok(mut resp) if resp.status() == 201 => {
+            // An unread body closes the connection, and the next sample pays
+            // for a new TCP and TLS handshake.
+            let _ = resp.body_mut().read_to_vec();
+            Ok(())
+        }
         Ok(resp) => Err(SendError::Retry(format!("unexpected HTTP {} from {url}", resp.status()))),
         Err(ureq::Error::StatusCode(code)) => {
             Err(SendError::from_status(code, format!("HTTP {code} from {url}")))

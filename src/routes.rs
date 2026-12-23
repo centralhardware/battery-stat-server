@@ -14,6 +14,7 @@ pub fn battery_routes<S: Store>(repository: Arc<S>, token: Option<String>) -> Ro
     let token = Arc::new(token);
     let api = Router::new()
         .route("/api/battery/health", post(post_health::<S>))
+        .route("/api/battery/health/batch", post(post_batch::<S>))
         .route_layer(middleware::from_fn(move |req, next| require_token(token.clone(), req, next)));
     Router::new()
         .merge(api)
@@ -67,7 +68,22 @@ async fn post_health<S: Store>(
     State(repo): State<Arc<S>>,
     Json(health): Json<BatteryHealth>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
-    repo.save(health).await.map_err(|e| {
+    save(&*repo, vec![health]).await
+}
+
+/// A JSON array of samples: how the agent sends what it queued while offline.
+async fn post_batch<S: Store>(
+    State(repo): State<Arc<S>>,
+    Json(samples): Json<Vec<BatteryHealth>>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    save(&*repo, samples).await
+}
+
+async fn save<S: Store>(
+    repo: &S,
+    samples: Vec<BatteryHealth>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
+    repo.save(samples).await.map_err(|e| {
         tracing::error!("Failed to save battery health: {e}");
         db_error(StatusCode::INTERNAL_SERVER_ERROR)
     })?;
@@ -93,11 +109,11 @@ mod tests {
         async fn ping(&self) -> Result<(), String> {
             if self.down { Err("secret-host:9000 auth failed for user x".into()) } else { Ok(()) }
         }
-        async fn save(&self, health: BatteryHealth) -> Result<(), String> {
+        async fn save(&self, samples: Vec<BatteryHealth>) -> Result<(), String> {
             if self.down {
                 return Err("secret-host:9000 auth failed for user x".into());
             }
-            self.saved.lock().unwrap().push(health);
+            self.saved.lock().unwrap().extend(samples);
             Ok(())
         }
     }
@@ -133,6 +149,24 @@ mod tests {
         assert_eq!(post(fake.clone(), None, None).await.0, StatusCode::CREATED);
         assert_eq!(fake.saved.lock().unwrap().len(), 3);
         assert_eq!(fake.saved.lock().unwrap()[0].device_id, "D");
+    }
+
+    #[tokio::test]
+    async fn batch_saves_every_sample_and_needs_the_token() {
+        let fake = Arc::new(Fake::default());
+        let samples: Vec<_> =
+            (1..=500).map(|n| BatteryHealth { date_time: n, device_id: "D".into(), ..Default::default() }).collect();
+        let req = |auth: &str| {
+            Request::post("/api/battery/health/batch")
+                .header("content-type", "application/json")
+                .header("authorization", auth)
+                .body(Body::from(serde_json::to_string(&samples).unwrap()))
+                .unwrap()
+        };
+        let app = battery_routes(fake.clone(), Some("t0k".into()));
+        assert_eq!(app.clone().oneshot(req("Bearer nope")).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(app.oneshot(req("Bearer t0k")).await.unwrap().status(), StatusCode::CREATED);
+        assert_eq!(*fake.saved.lock().unwrap(), samples);
     }
 
     #[tokio::test]
