@@ -9,6 +9,8 @@ lives in [`agent/`](agent/README.md).
   [`BatteryHealth`](model/src/lib.rs)), answered with `201`. `date_time` is the sampling
   time in unix seconds; if it's missing, the time of arrival is used.
   When `API_TOKEN` is set, requests must carry `Authorization: Bearer <API_TOKEN>`.
+- `POST /api/battery/health/batch`: a JSON array of samples, saved in one insert. The agent
+  sends its offline queue this way, up to 500 at a time.
 - `GET /ping`: `200` if ClickHouse answers, `503` if not. The Docker health check uses it.
 
 ## Configuration

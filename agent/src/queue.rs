@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// About a week of samples at the default 10s interval; the oldest are dropped beyond it.
 pub const MAX_LINES: usize = 60_000;
-/// Per cycle, so a long backlog doesn't stall fresh sampling.
+/// Per cycle and per request, so a long backlog doesn't stall fresh sampling.
 const FLUSH_BATCH: usize = 500;
 /// Past this size `push` trims the file back to `MAX_LINES`. A sample line is
 /// well under 2 KiB, so this sits a little above `MAX_LINES` worth; the queue
@@ -76,14 +76,34 @@ impl Queue {
         }
     }
 
-    /// Sends queued samples in order until one fails with a retryable error;
-    /// keeps the rest. A sample the server rejects for good is dropped (and
+    /// Sends the oldest queued samples in one request. If the server refuses the
+    /// batch for good (it predates the batch endpoint, or one sample is bad),
+    /// sends them one by one.
+    ///
+    /// Stops at a retryable error and keeps the rest. A sample the server rejects for good is dropped (and
     /// logged) so it cannot block everything queued behind it.
-    pub fn flush(&self, send: impl Fn(&BatteryHealth) -> Result<(), SendError>) -> Result<(), String> {
+    pub fn flush(
+        &self,
+        send_batch: impl Fn(&[BatteryHealth]) -> Result<(), SendError>,
+        send: impl Fn(&BatteryHealth) -> Result<(), SendError>,
+    ) -> Result<(), String> {
         let Ok(text) = fs::read_to_string(&self.path) else { return Ok(()) };
         let mut lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
         if lines.len() > MAX_LINES {
             lines.drain(..lines.len() - MAX_LINES);
+        }
+        let count = lines.len().min(FLUSH_BATCH);
+        let batch: Vec<BatteryHealth> =
+            lines[..count].iter().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        if batch.len() > 1 {
+            match send_batch(&batch) {
+                Ok(()) => {
+                    self.rewrite(&lines[count..]);
+                    return Ok(());
+                }
+                Err(SendError::Retry(e)) => return Err(e),
+                Err(SendError::Permanent(_)) => {}
+            }
         }
         let mut done = 0;
         let mut result = Ok(());

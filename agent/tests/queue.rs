@@ -13,12 +13,47 @@ fn temp_queue(name: &str) -> (Queue, std::path::PathBuf) {
     (Queue::new(&path), path)
 }
 
+/// A server without the batch endpoint.
+fn no_batch(_: &[BatteryHealth]) -> Result<(), SendError> {
+    Err(SendError::from_status(404, "HTTP 404".into()))
+}
+
+fn never(s: &BatteryHealth) -> Result<(), SendError> {
+    panic!("sample {} sent on its own", s.date_time)
+}
+
+#[test]
+fn batch_goes_out_in_one_request_oldest_first() {
+    let (q, _) = temp_queue("batch");
+    (1..=600).for_each(|n| q.push(&sample(n)));
+    let sent = RefCell::new(vec![]);
+    let send = |b: &[BatteryHealth]| {
+        sent.borrow_mut().push(b.iter().map(|s| s.date_time).collect::<Vec<_>>());
+        Ok(())
+    };
+    q.flush(send, never).unwrap();
+    q.flush(send, never).unwrap();
+    assert_eq!(*sent.borrow(), vec![(1..=500).collect::<Vec<_>>(), (501..=600).collect()]);
+    assert!(q.is_empty());
+}
+
+#[test]
+fn retryable_batch_failure_keeps_everything() {
+    let (q, _) = temp_queue("batch-retry");
+    (1..=3).for_each(|n| q.push(&sample(n)));
+    let r = q.flush(|_| Err(SendError::Retry("down".into())), never);
+    assert_eq!(r, Err("down".into()));
+    let sent = RefCell::new(0);
+    q.flush(|b| { *sent.borrow_mut() = b.len(); Ok(()) }, never).unwrap();
+    assert_eq!(*sent.borrow(), 3);
+}
+
 #[test]
 fn flush_sends_in_order_and_empties() {
     let (q, path) = temp_queue("order");
     (1..=3).for_each(|n| q.push(&sample(n)));
     let sent = RefCell::new(vec![]);
-    q.flush(|s| {
+    q.flush(no_batch, |s| {
         sent.borrow_mut().push(s.date_time);
         Ok(())
     })
@@ -33,7 +68,7 @@ fn permanent_rejection_does_not_block_the_queue() {
     let (q, _) = temp_queue("permanent");
     (1..=3).for_each(|n| q.push(&sample(n)));
     let sent = RefCell::new(vec![]);
-    q.flush(|s| {
+    q.flush(no_batch, |s| {
         if s.date_time == 1 {
             return Err(SendError::Permanent("HTTP 422".into()));
         }
@@ -49,10 +84,10 @@ fn permanent_rejection_does_not_block_the_queue() {
 fn retryable_failure_keeps_the_rest() {
     let (q, _) = temp_queue("retry");
     (1..=3).for_each(|n| q.push(&sample(n)));
-    let r = q.flush(|s| if s.date_time == 2 { Err(SendError::Retry("down".into())) } else { Ok(()) });
+    let r = q.flush(no_batch, |s| if s.date_time == 2 { Err(SendError::Retry("down".into())) } else { Ok(()) });
     assert_eq!(r, Err("down".into()));
     let sent = RefCell::new(vec![]);
-    q.flush(|s| {
+    q.flush(no_batch, |s| {
         sent.borrow_mut().push(s.date_time);
         Ok(())
     })
@@ -71,7 +106,7 @@ fn unreadable_lines_are_dropped() {
         .unwrap();
     q.push(&sample(2));
     let sent = RefCell::new(vec![]);
-    q.flush(|s| {
+    q.flush(no_batch, |s| {
         sent.borrow_mut().push(s.date_time);
         Ok(())
     })
