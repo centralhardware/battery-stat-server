@@ -10,7 +10,12 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
     && rm -rf src target/release/BatteryStatServer target/release/deps/BatteryStatServer-*
 COPY src ./src
 
-RUN cargo build --release
+# COPY keeps the checkout's mtimes. When the stub above was built after the
+# checkout, cargo takes src/main.rs for unchanged and ships the empty stub, so
+# touch it; the grep fails the build if the stub gets through anyway.
+RUN touch src/main.rs \
+    && cargo build --release \
+    && grep -q '/api/battery/health' target/release/BatteryStatServer
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y ca-certificates curl && rm -rf /var/lib/apt/lists/*
